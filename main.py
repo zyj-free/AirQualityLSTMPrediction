@@ -1,155 +1,21 @@
-# import torch
-# import torch.nn as nn
-#
-#
-# class LSTMPredictor(nn.Module):
-#     def __init__(self, input_size, hidden_size=128, num_layers=3, output_size=1, dropout=0.3, bidirectional=False):
-#         super(LSTMPredictor, self).__init__()
-#         self.hidden_size = hidden_size
-#         self.num_layers = num_layers
-#         self.bidirectional = bidirectional
-#         lstm_directions = 2 if bidirectional else 1
-#
-#         self.lstm = nn.LSTM(
-#             input_size=input_size,
-#             hidden_size=hidden_size,
-#             num_layers=num_layers,
-#             batch_first=True,
-#             dropout=dropout if num_layers > 1 else 0,
-#             bidirectional=bidirectional
-#         )
-#
-#         self.dropout = nn.Dropout(dropout)
-#         self.fc = nn.Linear(hidden_size * lstm_directions, output_size)
-#         self.layer_norm = nn.LayerNorm(hidden_size * lstm_directions)
-#
-#     def forward(self, x):
-#         lstm_out, _ = self.lstm(x)
-#         last_output = lstm_out[:, -1, :]  # 取最后一个时间步
-#         last_output = self.layer_norm(last_output)  # 层归一化
-#         output = self.dropout(last_output)
-#         output = self.fc(output)
-#         return output
-#
-#
-# class GRUPredictor(nn.Module):
-#     """GRU变体，有时比LSTM表现更好"""
-#
-#     def __init__(self, input_size, hidden_size=128, num_layers=3, output_size=1, dropout=0.3):
-#         super(GRUPredictor, self).__init__()
-#         self.hidden_size = hidden_size
-#         self.num_layers = num_layers
-#
-#         self.gru = nn.GRU(
-#             input_size=input_size,
-#             hidden_size=hidden_size,
-#             num_layers=num_layers,
-#             batch_first=True,
-#             dropout=dropout if num_layers > 1 else 0
-#         )
-#
-#         self.dropout = nn.Dropout(dropout)
-#         self.fc = nn.Linear(hidden_size, output_size)
-#         self.layer_norm = nn.LayerNorm(hidden_size)
-#
-#     def forward(self, x):
-#         gru_out, _ = self.gru(x)
-#         last_output = gru_out[:, -1, :]
-#         last_output = self.layer_norm(last_output)
-#         output = self.dropout(last_output)
-#         output = self.fc(output)
-#         return output
-#
-#
-# class TransformerPredictor(nn.Module):
-#     """Transformer架构用于时间序列预测"""
-#
-#     def __init__(self, input_size, d_model=64, nhead=8, num_layers=3, output_size=1, dropout=0.1):
-#         super(TransformerPredictor, self).__init__()
-#
-#         # 输入投影层
-#         self.input_projection = nn.Linear(input_size, d_model)
-#
-#         # 位置编码
-#         self.pos_encoding = nn.Parameter(torch.zeros(1, 10, d_model))  # 假设时间步长为10
-#
-#         # Transformer编码器
-#         encoder_layer = nn.TransformerEncoderLayer(
-#             d_model=d_model,
-#             nhead=nhead,
-#             dim_feedforward=d_model * 4,
-#             dropout=dropout,
-#             batch_first=True
-#         )
-#         self.transformer = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
-#
-#         # 输出层
-#         self.fc = nn.Linear(d_model, output_size)
-#         self.dropout = nn.Dropout(dropout)
-#
-#     def forward(self, x):
-#         # 输入投影
-#         x = self.input_projection(x)
-#
-#         # 添加位置编码
-#         x = x + self.pos_encoding[:, :x.size(1), :]
-#
-#         # Transformer编码
-#         x = self.transformer(x)
-#
-#         # 使用最后一个时间步的输出
-#         output = self.dropout(x[:, -1, :])
-#         output = self.fc(output)
-#         return output
-#
-#
-# class AdvancedMLPRegressor(nn.Module):
-#     """更复杂的MLP，带残差连接"""
-#
-#     def __init__(self, input_size, hidden_sizes=[256, 128, 64], output_size=1, dropout=0.2):
-#         super(AdvancedMLPRegressor, self).__init__()
-#
-#         layers = []
-#         prev_size = input_size
-#
-#         for i, hidden_size in enumerate(hidden_sizes):
-#             layers.extend([
-#                 nn.Linear(prev_size, hidden_size),
-#                 nn.BatchNorm1d(hidden_size),
-#                 nn.ReLU(),
-#                 nn.Dropout(dropout)
-#             ])
-#             prev_size = hidden_size
-#
-#         layers.append(nn.Linear(prev_size, output_size))
-#
-#         self.network = nn.Sequential(*layers)
-#
-#     def forward(self, x):
-#         # 对于序列数据，展平处理
-#         if x.dim() == 3:
-#             batch_size, seq_len, features = x.size()
-#             x = x.view(batch_size, -1)  # 展平为二维
-#
-#         return self.network(x)
 import os
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
-from sklearn.preprocessing import MinMaxScaler, StandardScaler
+from sklearn.preprocessing import MinMaxScaler
 from dataset import AirQualityDataset
-from model import LSTMPredictor, AdvancedMLPRegressor, GRUPredictor, TransformerPredictor
+from model import LSTMPredictor, MLPRegressor
 from trainer import LSTMTrainer, MLPTrainer
 from utils import calculate_metrics, plot_training_curves, plot_predictions, plot_error_distribution, \
     plot_feature_importance
 import torch
 # 创建结果保存目录
-os.makedirs('results_advanced', exist_ok=True)
+os.makedirs('results', exist_ok=True)
 
 
 def main():
     print("=" * 60)
-    print("空气质量(PM2.5)预测项目 - 优化版")
+    print("空气质量(PM2.5)预测项目 - 模块化实现")
     print("=" * 60)
 
     # 1. 数据准备
@@ -158,63 +24,45 @@ def main():
     target = 'pm2.5'
 
     dataset = AirQualityDataset(features=features, target=target, time_steps=10)
-    df = dataset.generate_sample_data(n_samples=8000)  # 增加数据量
+    df = dataset.generate_sample_data(n_samples=5000)
 
-    # 使用标准缩放器替代最小最大缩放器
-    X_train, y_train, X_test, y_test = dataset.prepare_data(df, test_ratio=0.15)  # 减少测试比例
-    train_loader = dataset.get_dataloader(X_train, y_train, batch_size=128)
-    test_loader = dataset.get_dataloader(X_test, y_test, batch_size=128, shuffle=False)
+    X_train, y_train, X_test, y_test = dataset.prepare_data(df)
+    train_loader = dataset.get_dataloader(X_train, y_train)
+    test_loader = dataset.get_dataloader(X_test, y_test, shuffle=False)
 
     print(f"数据准备完成 - 训练集: {X_train.shape}, 测试集: {X_test.shape}")
 
-    # 2. 模型初始化 - 尝试多种架构
+    # 2. 模型初始化
     print("\n[2] 模型初始化")
     input_size = len(features)
 
-    # LSTM模型（优化版）
-    lstm_model = LSTMPredictor(
-        input_size=input_size,
-        hidden_size=128,
-        num_layers=3,
-        dropout=0.2
-    )
-    lstm_trainer = LSTMTrainer(lstm_model, learning_rate=0.001, weight_decay=1e-5)
+    # LSTM模型
+    lstm_model = LSTMPredictor(input_size=input_size)
+    lstm_trainer = LSTMTrainer(lstm_model)
 
-    # 高级MLP模型
-    mlp_input_size = input_size * 10
-    mlp_model = AdvancedMLPRegressor(
-        input_size=mlp_input_size,
-        hidden_sizes=[256, 128, 64],
-        dropout=0.2
-    )
-    mlp_trainer = MLPTrainer(mlp_model, learning_rate=0.001, weight_decay=1e-5)
-
-    # GRU模型（备用）
-    gru_model = GRUPredictor(
-        input_size=input_size,
-        hidden_size=128,
-        num_layers=3,
-        dropout=0.2
-    )
-    gru_trainer = LSTMTrainer(gru_model, learning_rate=0.001, weight_decay=1e-5)
+    # MLP模型 - 修正输入维度
+    mlp_input_size = input_size * 10  # 展平序列长度
+    mlp_model = MLPRegressor(input_size=mlp_input_size)
+    mlp_trainer = MLPTrainer(mlp_model)
 
     print("模型初始化完成")
 
     # 3. 训练LSTM模型
     print("\n[3] 训练LSTM模型")
     lstm_train_losses, lstm_val_losses = lstm_trainer.train(
-        train_loader, test_loader, num_epochs=150  # 增加训练轮数
+        train_loader, test_loader, num_epochs=100
     )
 
-    # 4. 训练高级MLP模型
-    print("\n[4] 训练高级MLP模型")
+    # 4. 训练MLP模型 - 修正数据处理
+    print("\n[4] 训练MLP模型")
+    # 准备MLP数据（展平序列）
     X_train_mlp = X_train.reshape(X_train.size(0), -1)
     X_test_mlp = X_test.reshape(X_test.size(0), -1)
-    train_loader_mlp = dataset.get_dataloader(X_train_mlp, y_train, batch_size=128)
-    test_loader_mlp = dataset.get_dataloader(X_test_mlp, y_test, batch_size=128, shuffle=False)
+    train_loader_mlp = dataset.get_dataloader(X_train_mlp, y_train)
+    test_loader_mlp = dataset.get_dataloader(X_test_mlp, y_test, shuffle=False)
 
     mlp_train_losses, mlp_val_losses = mlp_trainer.train(
-        train_loader_mlp, test_loader_mlp, num_epochs=100
+        train_loader_mlp, test_loader_mlp, num_epochs=50
     )
 
     # 5. 模型评估
@@ -246,7 +94,7 @@ def main():
     print(f"  训练集 - {lstm_train_metrics}")
     print(f"  测试集 - {lstm_test_metrics}")
 
-    print("\n高级MLP模型性能:")
+    print("\nMLP模型性能:")
     print(f"  训练集 - {mlp_train_metrics}")
     print(f"  测试集 - {mlp_test_metrics}")
 
@@ -259,12 +107,12 @@ def main():
         y_test_orig - mlp_test_pred_orig
     )
 
-    # 7. 特征重要性分析
+    # 7. 特征重要性分析 - 修复版本
     print("\n[7] 特征重要性分析")
-    lstm_model.eval()
-    with torch.enable_grad():
+    lstm_model.eval()  # 确保模型在评估模式
+    with torch.enable_grad():  # 启用梯度计算
         X_sample = X_test[:100].clone().detach().requires_grad_(True)
-        lstm_model.zero_grad()
+        lstm_model.zero_grad()  # 清零梯度
         output = lstm_model(X_sample).sum()
         output.backward()
 
@@ -275,7 +123,7 @@ def main():
     # 8. 保存结果
     print("\n[8] 保存结果")
     results_df = pd.DataFrame({
-        'Model': ['LSTM', 'Advanced_MLP'],
+        'Model': ['LSTM', 'MLP'],
         'Train_RMSE': [lstm_train_metrics['RMSE'], mlp_train_metrics['RMSE']],
         'Test_RMSE': [lstm_test_metrics['RMSE'], mlp_test_metrics['RMSE']],
         'Train_MAE': [lstm_train_metrics['MAE'], mlp_train_metrics['MAE']],
@@ -284,29 +132,23 @@ def main():
         'Test_R²': [lstm_test_metrics['R²'], mlp_test_metrics['R²']]
     })
 
-    results_df.to_csv('results_advanced/model_comparison_optimized.csv', index=False)
+    results_df.to_csv('results/model_comparison.csv', index=False)
 
     predictions_df = pd.DataFrame({
         'actual': y_test_orig,
         'lstm_prediction': lstm_test_pred_orig,
         'mlp_prediction': mlp_test_pred_orig
     })
-    predictions_df.to_csv('results_advanced/predictions_optimized.csv', index=False)
+    predictions_df.to_csv('results/predictions.csv', index=False)
 
     # 保存模型
-    torch.save(lstm_model.state_dict(), 'results_advanced/optimized_lstm_model.pth')
-    torch.save(mlp_model.state_dict(), 'results_advanced/optimized_mlp_model.pth')
+    torch.save(lstm_model.state_dict(), 'results/lstm_model.pth')
+    torch.save(mlp_model.state_dict(), 'results/mlp_model.pth')
 
-    print("\n优化版项目完成！所有结果已保存至 'results_advanced/' 目录。")
+    print("\n项目完成！所有结果已保存至 'results/' 目录。")
     print(f"LSTM测试RMSE: {lstm_test_metrics['RMSE']:.2f}")
     print(f"MLP测试RMSE: {mlp_test_metrics['RMSE']:.2f}")
-
-    if lstm_test_metrics['RMSE'] < mlp_test_metrics['RMSE']:
-        improvement = ((mlp_test_metrics['RMSE'] - lstm_test_metrics['RMSE']) / mlp_test_metrics['RMSE']) * 100
-        print(f"LSTM相对MLP改进: {improvement:.2f}%")
-    else:
-        improvement = ((lstm_test_metrics['RMSE'] - mlp_test_metrics['RMSE']) / lstm_test_metrics['RMSE']) * 100
-        print(f"MLP相对LSTM改进: {abs(improvement):.2f}%")
+    print(f"改进幅度: {(mlp_test_metrics['RMSE'] - lstm_test_metrics['RMSE']) / mlp_test_metrics['RMSE'] * 100:.1f}%")
 
 
 if __name__ == "__main__":
